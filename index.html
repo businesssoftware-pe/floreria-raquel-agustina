@@ -31,6 +31,10 @@ const FLORERIA = {
   whatsapp: "51900000000",          // código de país + número, sin espacios ni +
   mensajeWhatsApp: "¡Hola! Quiero hacer un pedido de flores 🌸",
 
+  /* Enlace de la hoja de la app (AppSheet). Con él, precios y stock salen de la hoja
+     y cada pedido se guarda en la app. Si lo dejas vacío (""), la página usa los datos de abajo. */
+  hojaApp:  "https://script.google.com/macros/s/AKfycbz9ePyE8dbD9zxtcw8a6tFH8g3Xvrx8SHe-YRf313RP8aA3bKHgQ4Jndh9RZAOjIL0/exec",
+
   redes: {
     instagram: "https://instagram.com/",
     facebook:  "https://facebook.com/",
@@ -579,9 +583,15 @@ body.ver-carrito .carrito{transform:none}
     <div id="cOpc">
       <div class="c-sub">Agrégale un detalle</div><div class="c-extras" id="cExtras"></div>
       <div class="c-sub">Zona de entrega</div><select class="c-campo" id="cZona"></select>
+      <div class="c-sub">Tus datos</div>
+      <input class="c-campo" id="cNom" placeholder="Tu nombre" maxlength="60" autocomplete="name">
+      <input class="c-campo" id="cTel" placeholder="Tu WhatsApp (9 dígitos)" inputmode="tel" maxlength="15" autocomplete="tel">
+      <input class="c-campo" id="cDirE" placeholder="Dirección de entrega" maxlength="120" autocomplete="street-address">
+      <select class="c-campo" id="cPago"></select>
       <div class="c-sub">Datos de la entrega (opcional)</div>
       <input class="c-campo" id="cPara" placeholder="¿Para quién es?">
-      <input class="c-campo" id="cFecha" placeholder="Fecha y hora de entrega">
+      <label class="c-sub" for="cFecha" style="font-weight:400">Fecha de entrega</label>
+      <input class="c-campo" id="cFecha" type="date">
       <textarea class="c-campo" id="cDed" rows="2" placeholder="Dedicatoria para la tarjeta"></textarea>
     </div>
   </div>
@@ -678,15 +688,16 @@ const guardar = () => { try { localStorage.setItem("pedidoFlores", JSON.stringif
 function aviso(t){ const a = $("#aviso"); a.textContent = t; a.classList.add("on"); clearTimeout(a._t); a._t = setTimeout(() => a.classList.remove("on"), 1800); }
 
 function tarjeta(a, i){
-  const tag = a.nuevo ? `<span class="tag">¡Nuevo!</span>` : a.masVendido ? `<span class="tag mv">Más vendido</span>` : "";
+  const agotado = a.stock != null && a.stock <= 0;
+  const tag = agotado ? `<span class="tag" style="background:#6b7280">Agotado</span>` : a.nuevo ? `<span class="tag">¡Nuevo!</span>` : a.masVendido ? `<span class="tag mv">Más vendido</span>` : "";
   return `<article class="flor">
     <div class="img">${imagen(a, i)}${tag}</div>
     <div class="txt"><h3>${esc(a.nombre)}</h3><p>${esc(a.detalle)}</p>
       <div class="precio">${M} ${num(a.precio)}</div>
       <div class="cant"><button data-menos="${i}" aria-label="Menos">−</button><b data-cant="${i}">${cantTarjeta[i] || 1}</b><button data-mas="${i}" aria-label="Más">+</button></div>
       <div class="acc">
-        <a class="btn btn-p" target="_blank" rel="noopener" data-ahora="${i}" href="#"><svg viewBox="0 0 32 32">${ICO.wa("currentColor")}</svg>Pedir ahora</a>
-        <button class="btn btn-l" data-agregar="${i}">Añadir al pedido</button>
+        ${agotado ? "" : `<a class="btn btn-p" target="_blank" rel="noopener" data-ahora="${i}" href="#"><svg viewBox="0 0 32 32">${ICO.wa("currentColor")}</svg>Pedir ahora</a>`}
+        ${agotado ? `<button class="btn btn-l" disabled style="opacity:.55;cursor:not-allowed">Agotado</button>` : `<button class="btn btn-l" data-agregar="${i}">Añadir al pedido</button>`}
       </div></div>
   </article>`;
 }
@@ -731,15 +742,25 @@ function pintarCarrito(){
     <div class="c-total"><span>Total</span><span>${M} ${num(total)}</span></div>
     <a class="btn btn-p" id="enviarPedido" target="_blank" rel="noopener" href="#"><svg viewBox="0 0 32 32">${ICO.wa("currentColor")}</svg>Enviar pedido por WhatsApp</a>` : "";
   const env = $("#enviarPedido");
-  if (env) env.onclick = () => {
+  if (env) env.onclick = (ev) => {
+    const nom = $("#cNom").value.trim(), tel = $("#cTel").value.replace(/\D/g, "");
+    if (F.hojaApp && (!nom || tel.length < 9)) { ev.preventDefault(); aviso("Escribe tu nombre y tu WhatsApp para enviar el pedido"); $(nom ? "#cTel" : "#cNom").focus(); return; }
     let t = `¡Hola ${F.nombre}! Quiero hacer este pedido:\n`;
     ids.forEach(k => { const a = F.arreglos[k]; t += `• ${pedido[k]} × ${a.nombre} (${M} ${num(a.precio * pedido[k])})\n`; });
     (F.extras || []).forEach((e, i) => { if (extrasSel[i]) t += `• ${e.nombre} (${M} ${num(e.precio)})\n`; });
     if (z) t += `Delivery: ${z.zona} (${gratis ? "gratis" : M + " " + num(del)})\n`;
     t += `Total: ${M} ${num(total)}\n`;
     const para = $("#cPara").value.trim(), fecha = $("#cFecha").value.trim(), ded = $("#cDed").value.trim();
+    const dir = $("#cDirE").value.trim(), pago = $("#cPago").value;
+    if (nom) t += `Mi nombre: ${nom}\n`; if (dir) t += `Dirección: ${dir}\n`; if (pago) t += `Pago: ${pago}\n`;
     if (para) t += `Para: ${para}\n`; if (fecha) t += `Entrega: ${fecha}\n`; if (ded) t += `Dedicatoria: ${ded}\n`;
     env.href = wa(t);
+    if (F.hojaApp) {
+      const items = ids.filter(k => F.arreglos[k].id).map(k => ({ id: F.arreglos[k].id, cant: pedido[k] }));
+      const datos = { cliente: nom, whatsapp: tel, direccion: dir, pago, para, fecha, dedicatoria: ded, zona: z ? z.zona : "", items };
+      if (items.length) fetch(F.hojaApp, { method: "POST", mode: "no-cors", keepalive: true, headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(datos) }).catch(() => {});
+      pedido = {}; guardar(); setTimeout(() => { pintarCarrito(); aviso("¡Gracias! Recibimos tu pedido 🌸"); }, 400);
+    }
   };
 }
 
@@ -815,6 +836,7 @@ function llenar(){
   $("#cDel").textContent = `${zonas.length} zonas, desde ${M} ${minimo}`;
   $("#pDir").textContent = "📍 " + F.direccion; $("#pHor").textContent = "🕗 " + F.horario;
   $("#pagos").innerHTML = (F.pagos || []).map(p => `<span>${esc(p)}</span>`).join("");
+  $("#cPago").innerHTML = `<option value="">¿Cómo vas a pagar?</option>` + (F.pagos || []).map(p => `<option>${esc(p)}</option>`).join("");
   if (F.dedicatoria) $("#dedicatoria").innerHTML = `${esc(F.dedicatoria)} <span class="corazon">♥</span>`; else $("#dedicatoria").style.display = "none";
   $("#anio").textContent = new Date().getFullYear();
   pintarIconos();
@@ -883,6 +905,25 @@ function eventos(){
 }
 
 llenar(); pintarGaleria(); pintarCarrito(); eventos();
+
+/* ---------- precios y stock desde la hoja de la app ---------- */
+function sincronizarHoja(){
+  if (!F.hojaApp) return;
+  fetch(F.hojaApp + (F.hojaApp.includes("?") ? "&" : "?") + "accion=catalogo")
+    .then(r => r.json())
+    .then(d => {
+      if (!d || !d.ok || !Array.isArray(d.productos)) return;
+      const porNombre = {}; d.productos.forEach(p => porNombre[String(p.nombre).trim().toLowerCase()] = p);
+      F.arreglos.forEach(a => { const p = porNombre[a.nombre.trim().toLowerCase()];
+        if (p) { a.id = p.id; a.precio = p.precio; a.stock = p.stock; } else { a.stock = 0; } });
+      Object.keys(pedido).forEach(k => { const a = F.arreglos[k]; if (!a || a.stock <= 0) delete pedido[k]; });
+      guardar(); llenar(); pintarGaleria(); pintarCarrito();
+      const mv = F.arreglos.map((a, i) => [a, i]).filter(([a]) => a.masVendido);
+      $("#carrilMas").innerHTML = mv.map(([a, i]) => tarjeta(a, i)).join("");
+    })
+    .catch(() => {});
+}
+sincronizarHoja();
 </script>
 </body>
 </html>
